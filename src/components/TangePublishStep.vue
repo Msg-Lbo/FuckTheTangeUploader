@@ -3,6 +3,8 @@ import { computed, h, ref, watch } from "vue";
 import {
   NAlert,
   NButton,
+  NCheckbox,
+  NCheckboxGroup,
   NCollapse,
   NCollapseItem,
   NDataTable,
@@ -19,9 +21,9 @@ import {
 } from "naive-ui";
 import type { DataTableColumns } from "naive-ui";
 import StepShell from "./StepShell.vue";
-import { tangeDeleteVersion, tangeListVersions, tangePublishVersion, tangeRemoveRule } from "../api";
+import { saveConfig, tangeDeleteVersion, tangeListVersions, tangePublishVersion, tangeRemoveRule } from "../api";
 import { store } from "../store";
-import type { TangeVersionItem } from "../types";
+import type { PushRecord, TangeVersionItem } from "../types";
 
 const emit = defineEmits<{ (e: "next"): void; (e: "prev"): void }>();
 const message = useMessage();
@@ -37,6 +39,7 @@ const publishMessage = ref(""); // 登记状态文案
 
 const removeReason = ref(""); // 取消理由
 const removeDeviceIds = ref(""); // 设备 ID，逗号/换行分隔
+const removing = ref(false); // 取消推送中
 const deleteTarget = ref<TangeVersionItem | null>(null); // 待删除的版本
 const showDeleteConfirm = ref(false); // 删除确认弹窗显隐
 
@@ -151,6 +154,28 @@ async function confirmDelete() {
   }
 }
 
+/** 当前固件的取消记录（最近一次在前） */
+const removeHistory = computed(
+  () => (store.config?.removeHistory ?? []).filter((item) => item.firmwareId === store.firmwareId),
+);
+
+/** 上次取消记录 */
+const lastRemove = computed(() => removeHistory.value[0] ?? null);
+
+/** 历史设备去重（最近取消的排在前面） */
+const historyDevices = computed(() => {
+  const seen = new Set<string>(); // 已出现过的设备
+  const list: string[] = [];
+  for (const record of removeHistory.value) {
+    for (const id of record.deviceIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+  }
+  return list;
+});
+
 /** 解析取消推送的设备 ID 列表 */
 function parseRemoveDeviceIds(): string[] {
   return removeDeviceIds.value
@@ -159,17 +184,50 @@ function parseRemoveDeviceIds(): string[] {
     .filter(Boolean);
 }
 
-/** 取消设备升级规则 */
+/** 勾选设备与文本域双向同步 */
+const selectedRemoveIds = computed({
+  get: () => parseRemoveDeviceIds(),
+  set: (ids: string[]) => {
+    removeDeviceIds.value = ids.join(", ");
+  },
+});
+
+/** 可勾选设备：历史设备 + 手填设备 */
+const deviceChoices = computed(() => Array.from(new Set([...historyDevices.value, ...selectedRemoveIds.value])));
+
+/** 载入上次取消的设备与理由 */
+function useLastRemove() {
+  const last = lastRemove.value;
+  if (!last) return message.error("当前固件没有取消记录");
+  removeDeviceIds.value = last.deviceIds.join(", ");
+  if (last.reason) removeReason.value = last.reason;
+  message.success(`已载入上次取消（${last.deviceIds.length} 台）`);
+}
+
+/** 取消设备升级规则，成功后记录本次设备 */
 async function doRemove() {
   if (!store.config) return message.error("请先配置账号信息");
-  const ids = parseRemoveDeviceIds();
-  if (ids.length === 0) return message.error("请填写设备 ID");
+  const ids = selectedRemoveIds.value;
+  if (ids.length === 0) return message.error("请勾选或填写设备 ID");
   if (!removeReason.value) return message.error("请填写取消理由");
+  removing.value = true;
   try {
     await tangeRemoveRule(store.config.tange, removeReason.value, ids);
-    message.success("取消推送成功");
+    const record: PushRecord = {
+      firmwareId: store.firmwareId,
+      versionNumber: "",
+      reason: removeReason.value,
+      deviceIds: ids,
+      time: new Date().toLocaleString("zh-CN"),
+    };
+    const others = (store.config.removeHistory ?? []).filter((item) => item.firmwareId !== store.firmwareId); // 其它固件的记录
+    store.config.removeHistory = [record, ...removeHistory.value.slice(0, 9), ...others];
+    await saveConfig(store.config);
+    message.success("取消推送成功，已记录本次设备");
   } catch (e) {
     message.error(`取消推送失败：${e}`);
+  } finally {
+    removing.value = false;
   }
 }
 
@@ -251,11 +309,27 @@ watch(
               v-model:value="removeDeviceIds"
               type="textarea"
               placeholder="多个设备 ID 用逗号或换行分隔"
-              :rows="2"
+              :rows="3"
             />
           </n-form-item>
+          <n-form-item v-if="deviceChoices.length" label="历史设备">
+            <div class="history">
+              <header class="history__head">
+                <span>取消过的设备（{{ historyDevices.length }}）</span>
+                <n-button size="small" secondary type="info" :disabled="!lastRemove" @click="useLastRemove">
+                  上次取消
+                </n-button>
+              </header>
+              <n-checkbox-group v-model:value="selectedRemoveIds">
+                <n-checkbox v-for="id in deviceChoices" :key="id" :value="id" :label="id" class="history__item" />
+              </n-checkbox-group>
+              <p v-if="lastRemove" class="history__meta">
+                上次取消：{{ lastRemove.time }} · {{ lastRemove.deviceIds.length }} 台
+              </p>
+            </div>
+          </n-form-item>
           <n-form-item>
-            <n-button type="warning" @click="doRemove">确认取消</n-button>
+            <n-button type="warning" :loading="removing" @click="doRemove">确认取消</n-button>
           </n-form-item>
         </n-form>
       </n-collapse-item>
@@ -310,6 +384,42 @@ watch(
   &__meta {
     color: #64748b;
     word-break: break-all;
+  }
+}
+
+.history {
+  width: 100%;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #334155;
+  }
+
+  .n-checkbox-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    max-height: 120px;
+    overflow: auto;
+  }
+
+  &__item {
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__meta {
+    margin: 8px 0 0;
+    font-size: 11px;
+    color: #64748b;
   }
 }
 

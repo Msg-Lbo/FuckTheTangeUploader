@@ -12,6 +12,8 @@ pub struct AppConfig {
     pub tange: TangeConfig,
     #[serde(default)]
     pub push_history: Vec<PushRecord>,
+    #[serde(default)]
+    pub remove_history: Vec<PushRecord>,
 }
 
 impl Default for AppConfig {
@@ -21,6 +23,7 @@ impl Default for AppConfig {
             genata: GenataConfig::default(),
             tange: TangeConfig::default(),
             push_history: Vec::new(),
+            remove_history: Vec::new(),
         }
     }
 }

@@ -46,6 +46,7 @@ export interface AppConfig {
   genata: GenataConfig;
   tange: TangeConfig;
   pushHistory: PushRecord[];
+  removeHistory: PushRecord[];
 }
 
 /** Genata 版本列表项 */

@@ -155,6 +155,7 @@ async function onSave() {
       firmwareId: store.firmwareId || form.tange.firmwareId,
     },
     pushHistory: store.config?.pushHistory ?? [],
+    removeHistory: store.config?.removeHistory ?? [],
   };
   try {
     await saveConfig(config);
