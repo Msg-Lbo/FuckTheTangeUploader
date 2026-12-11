@@ -4,8 +4,8 @@ import type { AppConfig, FirmwareProfile, SftpConfig } from "./types";
 /** 可选固件批次 */
 export const FIRMWARE_PROFILES: FirmwareProfile[] = [
   {
-    firmwareId: "GENATA_JZ-T32LQ_IPC_Z300S-4G",
-    label: "GENATA_JZ-T32LQ_IPC_Z300S-4G",
+    firmwareId: "GENATA_JZ-T32LQ_IPC_CVL7366A-G4",
+    label: "GENATA_JZ-T32LQ_IPC_CVL7366A-G4",
     serverDir: "GNT-CVL7366A-G4",
     productId: "188",
   },

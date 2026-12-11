@@ -139,7 +139,7 @@ fn default_product_id() -> String {
 }
 
 fn default_firmware_id() -> String {
-    "GENATA_JZ-T32LQ_IPC_Z300S-4G".to_string()
+    "GENATA_JZ-T32LQ_IPC_CVL7366A-G4".to_string()
 }
 
 /**
