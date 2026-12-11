@@ -45,7 +45,7 @@ const form = reactive({
     appId: store.config?.tange.appId ?? "",
     accessKey: store.config?.tange.accessKey ?? "",
     accessSecret: store.config?.tange.accessSecret ?? "",
-    firmwareId: store.config?.tange.firmwareId ?? "GENATA_JZ-T32LQ_IPC_Z300S-4G",
+    firmwareId: store.config?.tange.firmwareId ?? "GENATA_JZ-T32LQ_IPC_CVL7366A-G4",
   },
 });
 
