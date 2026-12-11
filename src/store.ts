@@ -6,7 +6,7 @@ export const FIRMWARE_PROFILES: FirmwareProfile[] = [
   {
     firmwareId: "GENATA_JZ-T32LQ_IPC_Z300S-4G",
     label: "GENATA_JZ-T32LQ_IPC_Z300S-4G",
-    serverDir: "GT-Z300S-4G",
+    serverDir: "GNT-CVL7366A-G4",
     productId: "188",
   },
   {
