@@ -1,15 +1,15 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "notes": "Windows 安装包与签名在线更新文件由 GitHub Actions 自动生成。",
-  "pub_date": "2026-09-29T03:54:01.851Z",
+  "pub_date": "2026-12-11T09:07:58.602Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUU0xKZHNyKytJSk5TS0pEOUJFZmtPZzV4Y1Y2ZjFkMHpvR3pQSG5VWGZoSnl4K3Q1K05wQ0FsV2F6L3J4cC9qYVNNQnp3WHluaWNTblVhSUdGR0lJRW1vT3FtZ2xkRHdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwNjU0MDM4CWZpbGU65Zu65Lu254mI5pys5o6o6YCB5bel5YW3XzAuMS41X3g2NC1zZXR1cC5leGUKSlJvcSsreGJtcE5LcFhYa0lXK054VEFKZCs2VnA0dk0yczNJQ2t3OFpuNllMcWFlZ3ErTU1aSFZ4bW5aZUwrZllKYm9FTnlWdW9KcmdPcFcxVmxWREE9PQo=",
-      "url": "https://github.com/Msg-Lbo/FuckTheTangeUploader/releases/download/v0.1.5/_0.1.5_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUU0xKZHNyKytJSkkvcU1XckpuSDNoYVQzVEMzYnppendNdmZ5ZHY4dlJOS0NBS1VxakZ4RkhkbGhNa1pLS2lWMUJybFFnUDFwRVFUaWVzc01haElxZ2FKZzdmNzEzRFFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgwMDc1CWZpbGU65Zu65Lu254mI5pys5o6o6YCB5bel5YW3XzAuMS42X3g2NC1zZXR1cC5leGUKalhyamlvT3hISFZaeFFnZzZFRm1KeHBRWVF3azN1R1dDYzJ5bnVaNDRmakVIbElRdUx5OGtpZkZKWm4zQ0FFeU1MQU51WUFuQXVUTjVRL1lhM1F4Q2c9PQo=",
+      "url": "https://github.com/Msg-Lbo/FuckTheTangeUploader/releases/download/v0.1.6/_0.1.6_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUU0xKZHNyKytJSk5TS0pEOUJFZmtPZzV4Y1Y2ZjFkMHpvR3pQSG5VWGZoSnl4K3Q1K05wQ0FsV2F6L3J4cC9qYVNNQnp3WHluaWNTblVhSUdGR0lJRW1vT3FtZ2xkRHdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwNjU0MDM4CWZpbGU65Zu65Lu254mI5pys5o6o6YCB5bel5YW3XzAuMS41X3g2NC1zZXR1cC5leGUKSlJvcSsreGJtcE5LcFhYa0lXK054VEFKZCs2VnA0dk0yczNJQ2t3OFpuNllMcWFlZ3ErTU1aSFZ4bW5aZUwrZllKYm9FTnlWdW9KcmdPcFcxVmxWREE9PQo=",
-      "url": "https://github.com/Msg-Lbo/FuckTheTangeUploader/releases/download/v0.1.5/_0.1.5_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUU0xKZHNyKytJSkkvcU1XckpuSDNoYVQzVEMzYnppendNdmZ5ZHY4dlJOS0NBS1VxakZ4RkhkbGhNa1pLS2lWMUJybFFnUDFwRVFUaWVzc01haElxZ2FKZzdmNzEzRFFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgwMDc1CWZpbGU65Zu65Lu254mI5pys5o6o6YCB5bel5YW3XzAuMS42X3g2NC1zZXR1cC5leGUKalhyamlvT3hISFZaeFFnZzZFRm1KeHBRWVF3azN1R1dDYzJ5bnVaNDRmakVIbElRdUx5OGtpZkZKWm4zQ0FFeU1MQU51WUFuQXVUTjVRL1lhM1F4Q2c9PQo=",
+      "url": "https://github.com/Msg-Lbo/FuckTheTangeUploader/releases/download/v0.1.6/_0.1.6_x64-setup.exe"
     }
   }
 }
