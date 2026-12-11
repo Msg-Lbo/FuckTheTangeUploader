@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
 
@@ -120,7 +122,11 @@ pub async fn publish_version(
     content: &str,
     importance: i64,
 ) -> Result<Value, String> {
-    let client = Client::new();
+    // 探鸽登记经常要 4～5 分钟才返回
+    let client = Client::builder()
+        .timeout(Duration::from_secs(8 * 60))
+        .build()
+        .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
     let url = format!("{TANGE_BASE}/addFirmwareVersion");
     let body = json!({
         "appid": &cfg.app_id,

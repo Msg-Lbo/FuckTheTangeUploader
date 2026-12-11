@@ -1,4 +1,5 @@
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -197,7 +198,11 @@ pub async fn insert_version(
     description: &str,
 ) -> Result<i64, String> {
     let token = get_token(cfg).await?;
-    let client = Client::new();
+    // 这一步会登记到探鸽，接口经常要 4～5 分钟才返回，默认 30 秒会中途断开
+    let client = Client::builder()
+        .timeout(Duration::from_secs(8 * 60))
+        .build()
+        .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
     let url = format!("{}/api/product/firmware/version/insert", cfg.base_url);
     let p_id_str = p_id.to_string();
     let params = [

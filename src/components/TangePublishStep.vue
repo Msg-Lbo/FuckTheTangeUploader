@@ -259,12 +259,15 @@ watch(
         <n-input-number v-model:value="importance" :min="1" :max="3" style="width: 120px" />
       </n-form-item>
       <n-form-item label="版本说明">
-        <n-input
-          v-model:value="content"
-          type="textarea"
-          placeholder="版本说明"
-          :autosize="{ minRows: 3, maxRows: 6 }"
-        />
+        <div class="content-field">
+          <n-input
+            v-model:value="content"
+            type="textarea"
+            placeholder="版本说明"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+          />
+          <p class="content-field__tip">当前版本说明会显示到 app 的检查更新处</p>
+        </div>
       </n-form-item>
     </n-form>
 
@@ -367,6 +370,17 @@ watch(
 
   :deep(.n-form-item:last-child) {
     grid-column: 1 / -1;
+  }
+}
+
+.content-field {
+  width: 100%;
+
+  &__tip {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.4;
   }
 }
 

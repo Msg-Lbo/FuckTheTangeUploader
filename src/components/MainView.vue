@@ -3,10 +3,8 @@ import { onMounted, ref } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 import { NButton, NDrawer, NDrawerContent, NSelect, NTag, useMessage } from "naive-ui";
 import ConfigPanel from "./ConfigPanel.vue";
-import GenataStep from "./GenataStep.vue";
 import PipelineStatus from "./PipelineStatus.vue";
-import SftpStep from "./SftpStep.vue";
-import TangePublishStep from "./TangePublishStep.vue";
+import PublishStep from "./PublishStep.vue";
 import TangePushStep from "./TangePushStep.vue";
 import { loadConfig, saveConfig } from "../api";
 import { applyFirmware, currentProductId, firmwareOptions, store } from "../store";
@@ -15,12 +13,10 @@ const message = useMessage();
 const showConfig = ref(false); // 配置抽屉显隐
 const appVersion = ref(""); // 当前应用版本
 
-/** 步骤定义（四步） */
+/** 步骤定义 */
 const steps = [
-  { title: "SFTP 上传", desc: "上传固件并计算 MD5" },
-  { title: "CDN 登记", desc: "登录并上传到 CDN" },
-  { title: "上传 Tange", desc: "登记固件版本到 Tange" },
-  { title: "推送升级", desc: "推送设备升级" },
+  { title: "发布新版本", desc: "上传并登记到 CDN / Tange" },
+  { title: "推送升级", desc: "选择设备后手动下发" },
 ];
 
 /** 切换步骤（自由切换，不限顺序） */
@@ -119,10 +115,8 @@ onMounted(async () => {
     </nav>
 
     <main class="app-shell__content">
-      <SftpStep v-show="store.current === 1" @next="goStep(2)" />
-      <GenataStep v-show="store.current === 2" @next="goStep(3)" @prev="goStep(1)" />
-      <TangePublishStep v-show="store.current === 3" @next="goStep(4)" @prev="goStep(2)" />
-      <TangePushStep v-show="store.current === 4" @prev="goStep(3)" />
+      <PublishStep v-show="store.current === 1" @next="goStep(2)" />
+      <TangePushStep v-show="store.current === 2" @prev="goStep(1)" />
     </main>
 
     <PipelineStatus />
@@ -248,7 +242,7 @@ onMounted(async () => {
 
 .step-rail {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   padding: 12px 20px 0;
   flex-shrink: 0;
