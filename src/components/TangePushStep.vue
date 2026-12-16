@@ -4,8 +4,6 @@ import {
   NButton,
   NCheckbox,
   NCheckboxGroup,
-  NCollapse,
-  NCollapseItem,
   NDataTable,
   NForm,
   NFormItem,
@@ -83,15 +81,33 @@ function useLastPush() {
   message.success(`已载入上次推送：${last.versionNumber}（${last.deviceIds.length} 台）`);
 }
 
+/** 当前目标版本是否已在探鸽登记 */
+function isVersionRegistered(ver: string): boolean {
+  const key = ver.replace(/^V/i, "").toLowerCase();
+  if (!key) return false;
+  return versions.value.some((item) => item.version_number.replace(/^V/i, "").toLowerCase() === key);
+}
+
 /** 推送升级，成功后记录本次设备 */
 async function doPush() {
   if (!store.config) return message.error("请先配置账号信息");
+  if (!versionNumber.value) return message.error("请先选择或登记要推送的版本");
   const ids = selectedIds.value;
   if (ids.length === 0) return message.error("请勾选或填写设备 ID");
-  if (!reason.value) return message.error("请填写推送原因");
+  // 未登记探鸽的版本，推送前必须有版本说明
+  if (!isVersionRegistered(versionNumber.value)) {
+    const desc = (store.description || reason.value || "").trim();
+    if (!desc) return message.error("该版本尚未登记探鸽，请先填写版本说明");
+  }
+  if (!reason.value.trim()) return message.error("请填写推送原因");
   pushing.value = true;
   try {
-    await tangeAddRule(store.config.tange, versionNumber.value, reason.value, ids);
+    await tangeAddRule(
+      { ...store.config.tange, firmwareId: store.firmwareId },
+      versionNumber.value,
+      reason.value,
+      ids,
+    );
     const record: PushRecord = {
       firmwareId: store.firmwareId,
       versionNumber: versionNumber.value,
@@ -114,9 +130,107 @@ const versions = ref<TangeVersionItem[]>([]);
 const loadingVersions = ref(false);
 const deleteTarget = ref<TangeVersionItem | null>(null);
 const showDeleteConfirm = ref(false);
-const removeReason = ref("");
-const removeDeviceIds = ref("");
-const removing = ref(false);
+
+const showRevokeModal = ref(false);
+const revokeTargetVersion = ref("");
+const revokeSelectedIds = ref<string[]>([]);
+const revokeReason = ref("");
+const revoking = ref(false);
+
+function normVer(v: string): string {
+  return v.replace(/^V/i, "").toLowerCase();
+}
+
+/** 某版本在本地记下的推送记录 */
+function pushRecordsForVersion(ver: string): PushRecord[] {
+  return firmwareHistory.value.filter((item) => normVer(item.versionNumber) === normVer(ver));
+}
+
+/** 某版本推送过的设备（去重） */
+function devicesForVersion(ver: string): string[] {
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const record of pushRecordsForVersion(ver)) {
+    for (const id of record.deviceIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+  }
+  return list;
+}
+
+const revokeRecords = computed(() =>
+  revokeTargetVersion.value ? pushRecordsForVersion(revokeTargetVersion.value) : [],
+);
+
+const revokeDevices = computed(() =>
+  revokeTargetVersion.value ? devicesForVersion(revokeTargetVersion.value) : [],
+);
+
+function openRevoke(row: TangeVersionItem) {
+  revokeTargetVersion.value = row.version_number;
+  const devices = devicesForVersion(row.version_number);
+  revokeSelectedIds.value = [...devices];
+  revokeReason.value = `撤回 ${row.version_number}`;
+  showRevokeModal.value = true;
+  if (!devices.length) {
+    message.warning(`本地没有 ${row.version_number} 的推送设备记录`);
+  }
+}
+
+function isRevokeSelected(id: string): boolean {
+  return revokeSelectedIds.value.includes(id);
+}
+
+function toggleRevokeDevice(id: string, checked: boolean) {
+  if (checked) {
+    if (!revokeSelectedIds.value.includes(id)) {
+      revokeSelectedIds.value = [...revokeSelectedIds.value, id];
+    }
+    return;
+  }
+  revokeSelectedIds.value = revokeSelectedIds.value.filter((item) => item !== id);
+}
+
+function selectAllRevokeDevices() {
+  revokeSelectedIds.value = [...revokeDevices.value];
+}
+
+function clearRevokeDevices() {
+  revokeSelectedIds.value = [];
+}
+
+async function confirmRevoke() {
+  if (!store.config) return message.error("请先配置账号信息");
+  const ids = revokeSelectedIds.value;
+  if (ids.length === 0) return message.error("请勾选要撤回的设备");
+  if (!revokeReason.value.trim()) return message.error("请填写取消理由");
+  revoking.value = true;
+  try {
+    await tangeRemoveRule(
+      { ...store.config.tange, firmwareId: store.firmwareId },
+      revokeReason.value,
+      ids,
+    );
+    const record: PushRecord = {
+      firmwareId: store.firmwareId,
+      versionNumber: revokeTargetVersion.value,
+      reason: revokeReason.value,
+      deviceIds: ids,
+      time: new Date().toLocaleString("zh-CN"),
+    };
+    const others = (store.config.removeHistory ?? []).filter((item) => item.firmwareId !== store.firmwareId);
+    store.config.removeHistory = [record, ...removeHistory.value.slice(0, 9), ...others];
+    await saveConfig(store.config);
+    showRevokeModal.value = false;
+    message.success(`已撤回 ${ids.length} 台设备`);
+  } catch (e) {
+    message.error(`撤回失败：${e}`);
+  } finally {
+    revoking.value = false;
+  }
+}
 
 const columns: DataTableColumns<TangeVersionItem> = [
   { title: "版本号", key: "version_number", width: 110 },
@@ -125,7 +239,7 @@ const columns: DataTableColumns<TangeVersionItem> = [
   {
     title: "操作",
     key: "action",
-    width: 148,
+    width: 220,
     render: (row) =>
       h(NSpace, { size: "small" }, {
         default: () => [
@@ -140,6 +254,11 @@ const columns: DataTableColumns<TangeVersionItem> = [
           ),
           h(
             NButton,
+            { size: "small", type: "warning", ghost: true, onClick: () => openRevoke(row) },
+            { default: () => "撤回推送" },
+          ),
+          h(
+            NButton,
             { size: "small", type: "error", ghost: true, onClick: () => removeVersion(row) },
             { default: () => "删除" },
           ),
@@ -148,18 +267,21 @@ const columns: DataTableColumns<TangeVersionItem> = [
   },
 ];
 
-/** 查询 Tange 已有版本 */
+/** 查询 Tange 已有版本；仅手动点刷新时显示按钮 loading */
 async function doQuery(silent = false) {
   if (!store.config) return;
-  loadingVersions.value = true;
+  if (!silent) loadingVersions.value = true;
   try {
-    const res = await tangeListVersions(store.config.tange);
+    const res = await tangeListVersions({
+      ...store.config.tange,
+      firmwareId: store.firmwareId,
+    });
     versions.value = res.data.list ?? [];
     if (!silent) message.success(`查询到 ${versions.value.length} 个版本`);
   } catch (e) {
     message.error(`查询失败：${e}`);
   } finally {
-    loadingVersions.value = false;
+    if (!silent) loadingVersions.value = false;
   }
 }
 
@@ -168,6 +290,10 @@ function useVersion(row: TangeVersionItem) {
   store.newVersion = row.version_number;
   if (row.md5) store.md5 = row.md5;
   if (row.download_link) store.cdnUrl = row.download_link;
+  if (row.content) {
+    store.description = row.content;
+    reason.value = row.content;
+  }
   message.success(`准备推送版本 ${row.version_number}`);
 }
 
@@ -187,77 +313,32 @@ async function confirmDelete() {
   }
 }
 
+/** 当前固件的取消/撤回记录 */
 const removeHistory = computed(
   () => (store.config?.removeHistory ?? []).filter((item) => item.firmwareId === store.firmwareId),
 );
-const lastRemove = computed(() => removeHistory.value[0] ?? null);
-const removeHistoryDevices = computed(() => {
-  const seen = new Set<string>();
-  const list: string[] = [];
-  for (const record of removeHistory.value) {
-    for (const id of record.deviceIds) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      list.push(id);
-    }
-  }
-  return list;
-});
 
-function parseRemoveDeviceIds(): string[] {
-  return removeDeviceIds.value
-    .split(/[,\n，]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-const selectedRemoveIds = computed({
-  get: () => parseRemoveDeviceIds(),
-  set: (ids: string[]) => {
-    removeDeviceIds.value = ids.join(", ");
+/** 推送原因与版本说明同步 */
+watch(
+  () => store.description,
+  (val) => {
+    if (val) reason.value = val;
   },
-});
+  { immediate: true },
+);
 
-const removeChoices = computed(() => Array.from(new Set([...removeHistoryDevices.value, ...selectedRemoveIds.value])));
-
-function useLastRemove() {
-  const last = lastRemove.value;
-  if (!last) return message.error("当前固件没有取消记录");
-  removeDeviceIds.value = last.deviceIds.join(", ");
-  if (last.reason) removeReason.value = last.reason;
-  message.success(`已载入上次取消（${last.deviceIds.length} 台）`);
-}
-
-async function doRemove() {
-  if (!store.config) return message.error("请先配置账号信息");
-  const ids = selectedRemoveIds.value;
-  if (ids.length === 0) return message.error("请勾选或填写设备 ID");
-  if (!removeReason.value) return message.error("请填写取消理由");
-  removing.value = true;
-  try {
-    await tangeRemoveRule(store.config.tange, removeReason.value, ids);
-    const record: PushRecord = {
-      firmwareId: store.firmwareId,
-      versionNumber: "",
-      reason: removeReason.value,
-      deviceIds: ids,
-      time: new Date().toLocaleString("zh-CN"),
-    };
-    const others = (store.config.removeHistory ?? []).filter((item) => item.firmwareId !== store.firmwareId);
-    store.config.removeHistory = [record, ...removeHistory.value.slice(0, 9), ...others];
-    await saveConfig(store.config);
-    message.success("取消推送成功，已记录本次设备");
-  } catch (e) {
-    message.error(`取消推送失败：${e}`);
-  } finally {
-    removing.value = false;
-  }
-}
+/** 每个固件批次第一次进入本步骤时自动刷新，之后只手动刷新 */
+const versionsLoadedFor = ref("");
 
 watch(
-  () => store.current,
-  (val) => {
-    if (val === 2) doQuery(true);
+  () => [store.current, store.firmwareId, !!store.config] as const,
+  ([step, firmwareId, ready]) => {
+    if (step === 2 && store.description) reason.value = store.description;
+    if (step !== 2 || !ready || !firmwareId) return;
+    if (versionsLoadedFor.value === firmwareId) return;
+    void doQuery(false).finally(() => {
+      versionsLoadedFor.value = firmwareId;
+    });
   },
 );
 </script>
@@ -305,7 +386,7 @@ watch(
       <n-form-item label="推送原因">
         <div class="reason-field">
           <n-input v-model:value="reason" placeholder="如：测试文本，顺便改了一些 bug" />
-          <p class="reason-field__tip">这里不作为展示用，只是探鸽那边查看</p>
+          <p class="reason-field__tip">默认与版本说明同步；这里不作为展示用，只是探鸽那边查看</p>
         </div>
       </n-form-item>
       <n-form-item label="设备 ID">
@@ -333,40 +414,6 @@ watch(
       </p>
     </section>
 
-    <n-collapse>
-      <n-collapse-item title="取消设备升级推送" name="remove">
-        <n-form label-placement="left" label-width="80" :show-feedback="false" class="form-stack">
-          <n-form-item label="取消理由">
-            <n-input v-model:value="removeReason" placeholder="如：测试取消" />
-          </n-form-item>
-          <n-form-item label="设备 ID">
-            <n-input
-              v-model:value="removeDeviceIds"
-              type="textarea"
-              placeholder="多个设备 ID 用逗号或换行分隔"
-              :rows="3"
-            />
-          </n-form-item>
-          <n-form-item v-if="removeChoices.length" label="历史设备">
-            <div class="history">
-              <header class="history__head">
-                <span class="section__title">取消过的设备（{{ removeHistoryDevices.length }}）</span>
-                <n-button size="small" secondary type="info" :disabled="!lastRemove" @click="useLastRemove">
-                  上次取消
-                </n-button>
-              </header>
-              <n-checkbox-group v-model:value="selectedRemoveIds">
-                <n-checkbox v-for="id in removeChoices" :key="id" :value="id" :label="id" class="history__item" />
-              </n-checkbox-group>
-            </div>
-          </n-form-item>
-          <n-form-item>
-            <n-button type="warning" :loading="removing" @click="doRemove">确认取消</n-button>
-          </n-form-item>
-        </n-form>
-      </n-collapse-item>
-    </n-collapse>
-
     <n-modal
       v-model:show="showDeleteConfirm"
       preset="dialog"
@@ -376,6 +423,69 @@ watch(
       @positive-click="confirmDelete"
     >
       确认删除版本 {{ deleteTarget?.version_number }}？
+    </n-modal>
+
+    <n-modal
+      v-model:show="showRevokeModal"
+      preset="card"
+      :title="`撤回推送 · ${revokeTargetVersion || ''}`"
+      style="width: min(860px, 92vw)"
+      :bordered="false"
+      size="huge"
+      :segmented="{ content: true, footer: true }"
+    >
+      <div class="revoke-modal">
+        <p v-if="!revokeDevices.length" class="fold-empty">
+          本地没有这个版本的推送设备记录。只有在本工具里推送成功过的设备才会出现在这里。
+        </p>
+        <template v-else>
+          <header class="revoke-modal__toolbar">
+            <p class="revoke-modal__hint">
+              共 {{ revokeRecords.length }} 次推送记录，{{ revokeDevices.length }} 台设备；已选
+              {{ revokeSelectedIds.length }} 台。点击标签切换选中。
+            </p>
+            <n-space size="small">
+              <n-button size="tiny" secondary @click="selectAllRevokeDevices">全选</n-button>
+              <n-button size="tiny" secondary @click="clearRevokeDevices">清空</n-button>
+            </n-space>
+          </header>
+          <div class="revoke-modal__tags">
+            <n-tag
+              v-for="id in revokeDevices"
+              :key="id"
+              checkable
+              :checked="isRevokeSelected(id)"
+              :bordered="false"
+              class="revoke-modal__tag"
+              @update:checked="(checked: boolean) => toggleRevokeDevice(id, checked)"
+            >
+              {{ id }}
+            </n-tag>
+          </div>
+          <div v-for="(record, index) in revokeRecords" :key="index" class="revoke-modal__record">
+            <span>{{ record.time }} · {{ record.deviceIds.length }} 台</span>
+            <span v-if="record.reason">{{ record.reason }}</span>
+          </div>
+        </template>
+        <n-form label-placement="top" :show-feedback="false" class="form-stack">
+          <n-form-item label="取消理由">
+            <n-input v-model:value="revokeReason" placeholder="如：撤回测试推送" />
+          </n-form-item>
+        </n-form>
+      </div>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="revoking" @click="showRevokeModal = false">取消</n-button>
+          <n-button
+            type="warning"
+            :loading="revoking"
+            :disabled="!revokeSelectedIds.length"
+            @click="confirmRevoke"
+          >
+            确认撤回（{{ revokeSelectedIds.length }}）
+          </n-button>
+        </n-space>
+      </template>
     </n-modal>
 
     <template #footer>
@@ -446,6 +556,51 @@ watch(
     font-size: 12px;
     color: #64748b;
     line-height: 1.4;
+  }
+}
+
+.revoke-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 360px;
+
+  &__toolbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  &__hint {
+    margin: 0;
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.5;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    max-height: min(420px, 52vh);
+    overflow: auto;
+    padding: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+  }
+
+  &__tag {
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__record {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    font-size: 11px;
+    color: #94a3b8;
   }
 }
 

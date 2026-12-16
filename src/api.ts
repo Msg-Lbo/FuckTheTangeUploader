@@ -30,6 +30,16 @@ export function sftpListFiles(sftpCfg: SftpConfig, remoteDir: string) {
   return invoke<SftpFileEntry[]>("sftp_list_files", { sftpCfg, remoteDir });
 }
 
+/** 删除 SFTP 远程文件 */
+export function sftpDeleteFile(sftpCfg: SftpConfig, remoteFilename: string) {
+  return invoke<void>("sftp_delete_file", { sftpCfg, remoteFilename });
+}
+
+/** 计算 SFTP 远程文件 MD5 */
+export function sftpRemoteMd5(sftpCfg: SftpConfig, remoteFilename: string) {
+  return invoke<string>("sftp_remote_md5", { sftpCfg, remoteFilename });
+}
+
 /** GenataTech 登录 */
 export function genataLogin(genataCfg: GenataConfig) {
   return invoke<string>("genata_login", { genataCfg });

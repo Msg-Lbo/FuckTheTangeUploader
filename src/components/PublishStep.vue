@@ -1,21 +1,57 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, h, ref, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
-import { NAlert, NButton, NForm, NFormItem, NInput, NInputNumber, NRadio, NRadioGroup, NTag, useMessage } from "naive-ui";
+import {
+  NAlert,
+  NButton,
+  NDataTable,
+  NForm,
+  NFormItem,
+  NInput,
+  NInputNumber,
+  NModal,
+  NRadio,
+  NRadioGroup,
+  NSpace,
+  NTag,
+  useMessage,
+} from "naive-ui";
+import type { DataTableColumns } from "naive-ui";
 import StepShell from "./StepShell.vue";
-import { genataInsertVersion, genataListVersions, tangePublishVersion, uploadSftp } from "../api";
+import {
+  genataInsertVersion,
+  genataListVersions,
+  sftpDeleteFile,
+  sftpListFiles,
+  sftpRemoteMd5,
+  tangeListVersions,
+  tangePublishVersion,
+  uploadSftp,
+} from "../api";
 import { buildCdnUrl, currentGenataConfig, currentSftpConfig, store } from "../store";
+import type { SftpFileEntry } from "../types";
 
 const emit = defineEmits<{ (e: "next"): void }>();
 const message = useMessage();
 
-const content = ref(""); // 版本说明，同时写入 Genata 描述和 Tange
+const content = ref(store.description || ""); // 版本说明，同时写入 Genata / 探鸽 / 推送原因
 const importance = ref(2);
 const versionType = ref("testing");
+
+watch(content, (val) => {
+  store.description = val;
+});
 const running = ref(false);
 const doneStep = ref(0); // 已完成的阶段，1-4
 const failedStep = ref(0); // 失败停在哪一阶段
 const statusText = ref("");
+const remoteFiles = ref<SftpFileEntry[]>([]);
+const registeredNames = ref<Set<string>>(new Set());
+const listing = ref(false);
+const registeringName = ref("");
+const deletingName = ref("");
+const deleteTarget = ref("");
+const showDeleteConfirm = ref(false);
 
 const stages = [
   { id: 1, label: "上传固件并计算 MD5" },
@@ -55,14 +91,226 @@ function baseName(p: string): string {
 
 const localName = computed(() => (store.localPath ? baseName(store.localPath) : ""));
 
-/** 从固件文件名解析版本号，如 ...-V1.0.0.5.BIN */
+/**
+ * 从固件文件名解析版本号：匹配 V/v 开头的数字版本
+ * 如 V1.0.0.20、v1.0.0.5；同一文件名有多处时取数字段最多的
+ */
 function parseVersionFromFilename(name: string): string {
-  const matched = name.match(/-V(\d+(?:\.\d+)*)\.BIN$/i);
-  return matched ? `V${matched[1]}` : "";
+  const matches = [...name.matchAll(/[Vv](\d+(?:\.\d+)*)/g)];
+  if (!matches.length) return "";
+  const best = matches.reduce((current, item) =>
+    item[1].split(".").length >= current[1].split(".").length ? item : current,
+  );
+  return `V${best[1]}`;
 }
 
 const version = computed(() => parseVersionFromFilename(localName.value));
 const tangeVersion = computed(() => version.value.replace(/^V/i, ""));
+
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 探鸽版本号（不带 V） */
+function toTangeVersion(v: string): string {
+  return v.replace(/^V/i, "");
+}
+
+/** 当前 Tange 配置（固件 ID 跟顶栏批次走） */
+function currentTangeConfig() {
+  return {
+    ...store.config!.tange,
+    firmwareId: store.firmwareId,
+  };
+}
+
+/** 列出当前固件目录里的 .BIN，并对照探鸽是否已经登记 */
+async function loadRemote() {
+  if (!store.config || !store.firmwareId) return;
+  listing.value = true;
+  try {
+    const sftpCfg = currentSftpConfig();
+    const [filesResult, tangeResult] = await Promise.allSettled([
+      sftpListFiles(sftpCfg, sftpCfg.remoteDir),
+      tangeListVersions(currentTangeConfig()),
+    ]);
+    if (filesResult.status === "fulfilled") {
+      remoteFiles.value = filesResult.value
+        .filter((item) => !item.isDir && /\.bin$/i.test(item.name))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } else {
+      message.error(`读取服务器文件失败：${filesResult.reason}`);
+    }
+    if (tangeResult.status === "fulfilled") {
+      registeredNames.value = new Set(
+        (tangeResult.value.data.list ?? []).map((item) => toTangeVersion(item.version_number).toLowerCase()),
+      );
+    } else {
+      message.error(`查询探鸽登记状态失败：${tangeResult.reason}`);
+    }
+  } finally {
+    listing.value = false;
+  }
+}
+
+/**
+ * 把服务器上已有的固件登记到探鸽（必要时先补 CDN 登记）
+ * 不再上传，MD5 直接从远程文件计算
+ */
+async function registerRemote(name: string) {
+  if (!store.config) return message.error("请先配置账号信息");
+  const fileVersion = parseVersionFromFilename(name);
+  if (!fileVersion) return message.error("文件名需包含版本号，如 ...-V1.0.0.5.BIN");
+  const tangeVersion = toTangeVersion(fileVersion);
+  if (registeredNames.value.has(tangeVersion.toLowerCase())) {
+    return message.info(`探鸽已有版本 ${tangeVersion}`);
+  }
+  if (!content.value.trim()) return message.error("请先填写版本说明");
+
+  registeringName.value = name;
+  running.value = true;
+  failedStep.value = 0;
+  doneStep.value = 0;
+  store.remoteFilename = name;
+  store.newVersion = fileVersion;
+  store.description = content.value;
+  store.localPath = "";
+
+  try {
+    statusText.value = `正在计算 ${name} 的 MD5…`;
+    store.md5 = await sftpRemoteMd5(currentSftpConfig(), name);
+    doneStep.value = 1;
+
+    statusText.value = "正在查询最新版本…";
+    const list = await genataListVersions(currentGenataConfig());
+    const latest = list.reduce<(typeof list)[number] | null>(
+      (current, item) => (!current || item.id > current.id ? item : current),
+      null,
+    );
+    store.latestPId = latest?.id ?? 0;
+    store.latestVersion = latest?.version ?? "";
+    doneStep.value = 2;
+
+    const same = list.find((item) => item.version === fileVersion || item.filename === name);
+    const sameFile = !!same?.md5 && same.md5.toLowerCase() === store.md5.toLowerCase();
+    beginTangeWait();
+    if (same && sameFile) {
+      store.cdnUrl = buildCdnUrl(same.filename || name);
+    } else {
+      await genataInsertVersion(currentGenataConfig(), fileVersion, name, store.latestPId, content.value);
+      store.cdnUrl = buildCdnUrl(name);
+    }
+    await tangePublishVersion(currentTangeConfig(), {
+      firmwareId: store.firmwareId,
+      versionNumber: tangeVersion,
+      versionType: versionType.value,
+      downloadLink: store.cdnUrl,
+      md5: store.md5,
+      content: content.value,
+      importance: importance.value ?? 2,
+    });
+    endTangeWait();
+    doneStep.value = 3;
+    statusText.value = `登记成功：${store.firmwareId} / ${tangeVersion}`;
+    message.success(`已登记到探鸽：${tangeVersion}`);
+    emit("next");
+  } catch (e) {
+    endTangeWait();
+    failedStep.value = doneStep.value + 1;
+    statusText.value = `${e}`;
+    message.error(`登记失败：${e}`);
+  } finally {
+    registeringName.value = "";
+    running.value = false;
+  }
+}
+
+function askDelete(name: string) {
+  deleteTarget.value = name;
+  showDeleteConfirm.value = true;
+}
+
+async function confirmDelete() {
+  if (!deleteTarget.value || !store.config) return;
+  const name = deleteTarget.value;
+  deletingName.value = name;
+  try {
+    await sftpDeleteFile(currentSftpConfig(), name);
+    message.success(`已删除 ${name}`);
+    await loadRemote();
+  } catch (e) {
+    message.error(`删除失败：${e}`);
+  } finally {
+    deletingName.value = "";
+  }
+}
+
+const remoteColumns = computed<DataTableColumns<SftpFileEntry>>(() => {
+  const busyName = registeringName.value;
+  const removingName = deletingName.value;
+  const publishRunning = running.value;
+  const registered = registeredNames.value;
+  return [
+  { title: "文件名", key: "name", ellipsis: { tooltip: true } },
+  { title: "版本", key: "version", width: 110, render: (row) => parseVersionFromFilename(row.name) || "—" },
+  { title: "大小", key: "size", width: 90, render: (row) => formatSize(row.size) },
+  {
+    title: "探鸽",
+    key: "tange",
+    width: 88,
+    render: (row) => {
+      const ver = toTangeVersion(parseVersionFromFilename(row.name));
+      if (!ver) return "无版本号";
+      return registered.has(ver.toLowerCase()) ? "已登记" : "未登记";
+    },
+  },
+  {
+    title: "操作",
+    key: "action",
+    width: 180,
+    render: (row) => {
+      const fileVersion = parseVersionFromFilename(row.name);
+      const ver = toTangeVersion(fileVersion);
+      const already = !!ver && registered.has(ver.toLowerCase());
+      const canRegister = !!ver && !already && !publishRunning;
+      return h(NSpace, { size: "small" }, {
+        default: () => [
+          h(
+            NButton,
+            {
+              size: "small",
+              type: already ? "success" : "primary",
+              disabled: !canRegister,
+              loading: busyName === row.name,
+              title: !ver
+                ? "文件名需包含版本号，如 ...-V1.0.0.5.BIN"
+                : already
+                  ? `探鸽已有版本 ${ver}`
+                  : "登记到探鸽",
+              onClick: () => registerRemote(row.name),
+            },
+            { default: () => (already ? "已登记" : "登记到探鸽") },
+          ),
+          h(
+            NButton,
+            {
+              size: "small",
+              type: "error",
+              ghost: true,
+              disabled: publishRunning,
+              loading: removingName === row.name,
+              onClick: () => askDelete(row.name),
+            },
+            { default: () => "删除" },
+          ),
+        ],
+      });
+    },
+  },
+];
+});
 
 function stageClass(id: number): string {
   if (failedStep.value === id) return "is-fail";
@@ -98,6 +346,7 @@ async function doPublish() {
   if (!store.firmwareId) return message.error("请先在顶部选择固件 ID");
   if (!store.localPath) return message.error("请先选择本地文件");
   if (!version.value) return message.error("文件名需包含版本号，如 ...-V1.0.0.5.BIN");
+  if (!content.value.trim()) return message.error("请先填写版本说明");
 
   const filename = localName.value;
   const alreadyUploaded = !!store.md5 && store.remoteFilename === filename;
@@ -142,7 +391,7 @@ async function doPublish() {
       );
       store.cdnUrl = buildCdnUrl(filename);
     }
-    await tangePublishVersion(store.config.tange, {
+    await tangePublishVersion(currentTangeConfig(), {
       firmwareId: store.firmwareId,
       versionNumber: tangeVersion.value,
       versionType: versionType.value,
@@ -165,6 +414,21 @@ async function doPublish() {
     running.value = false;
   }
 }
+
+/** 每个固件批次第一次进入本步骤时自动刷新，之后只手动刷新 */
+const remoteLoadedFor = ref("");
+
+watch(
+  () => [store.current, store.firmwareId, !!store.config] as const,
+  ([step, firmwareId, ready]) => {
+    if (step !== 1 || !ready || !firmwareId) return;
+    if (remoteLoadedFor.value === firmwareId) return;
+    void loadRemote().finally(() => {
+      remoteLoadedFor.value = firmwareId;
+    });
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -181,6 +445,25 @@ async function doPublish() {
     <n-alert v-if="localName && !version" type="warning" :bordered="false">
       文件名里没有版本号，无法继续。请使用形如 GENATA_xxx-V1.0.0.5.BIN 的文件。
     </n-alert>
+
+    <section class="remote">
+      <header class="remote__head">
+        <span class="remote__title">服务器上的固件</span>
+        <n-button size="small" :loading="listing" :disabled="running" @click="loadRemote">刷新</n-button>
+      </header>
+      <p class="remote__hint">包含手动上传到 {{ store.serverDir || "当前目录" }} 的 .BIN。点「登记到探鸽」会算 MD5 并登记，通常需要 4～5 分钟，不会再上传。</p>
+      <n-data-table
+        v-if="remoteFiles.length"
+        :columns="remoteColumns"
+        :data="remoteFiles"
+        :bordered="true"
+        :striped="true"
+        size="small"
+        :loading="listing"
+        :max-height="220"
+      />
+      <p v-else class="remote__empty">{{ listing ? "正在读取…" : "这个目录下还没有 .BIN 文件" }}</p>
+    </section>
 
     <n-form label-placement="left" label-width="80" :show-feedback="false" class="pub-form">
       <n-form-item label="版本类型">
@@ -213,6 +496,17 @@ async function doPublish() {
       </li>
     </ol>
     <p v-if="statusText" class="status-text" :class="{ 'is-fail': !!failedStep }">{{ statusText }}</p>
+
+    <n-modal
+      v-model:show="showDeleteConfirm"
+      preset="dialog"
+      title="确认删除"
+      positive-text="确认删除"
+      negative-text="取消"
+      @positive-click="confirmDelete"
+    >
+      确认删除服务器上的 {{ deleteTarget }}？删除后无法恢复。
+    </n-modal>
 
     <template #footer>
       <n-button type="primary" :loading="running" :disabled="!version" @click="doPublish">上传并登记</n-button>
@@ -261,6 +555,29 @@ async function doPublish() {
     color: #64748b;
     word-break: break-all;
     text-align: center;
+  }
+}
+
+.remote {
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  &__title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+  }
+
+  &__hint,
+  &__empty {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.4;
   }
 }
 

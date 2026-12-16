@@ -19,6 +19,8 @@ pub fn run() {
             commands::save_config,
             commands::upload_sftp,
             commands::sftp_list_files,
+            commands::sftp_delete_file,
+            commands::sftp_remote_md5,
             commands::genata_login,
             commands::genata_list_files,
             commands::genata_list_versions,
