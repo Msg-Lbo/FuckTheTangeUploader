@@ -62,6 +62,26 @@ pub async fn sftp_list_files(
 }
 
 /**
+ * 删除 SFTP 远程文件
+ * @param {SftpConfig} sftp_cfg - SFTP 配置
+ * @param {String} remote_filename - 远程文件名
+ */
+#[tauri::command]
+pub async fn sftp_delete_file(sftp_cfg: SftpConfig, remote_filename: String) -> Result<(), String> {
+    crate::sftp::remove_file(&sftp_cfg, &remote_filename).await
+}
+
+/**
+ * 计算 SFTP 远程文件 MD5
+ * @param {SftpConfig} sftp_cfg - SFTP 配置
+ * @param {String} remote_filename - 远程文件名
+ */
+#[tauri::command]
+pub async fn sftp_remote_md5(sftp_cfg: SftpConfig, remote_filename: String) -> Result<String, String> {
+    crate::sftp::md5_of_remote(&sftp_cfg, &remote_filename).await
+}
+
+/**
  * GenataTech 登录
  * @param {GenataConfig} genata_cfg - 平台配置
  */

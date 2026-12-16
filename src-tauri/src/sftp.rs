@@ -86,6 +86,16 @@ pub fn md5_of_file(path: &str) -> Result<String, String> {
     Ok(format!("{:x}", ctx.compute()))
 }
 
+/** 拼接远程文件路径（remote_dir 为空时落在登录后的当前目录） */
+fn remote_file_path(cfg: &SftpConfig, remote_filename: &str) -> String {
+    let remote_dir = if cfg.remote_dir.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", cfg.remote_dir.trim_end_matches('/'))
+    };
+    format!("{remote_dir}{remote_filename}")
+}
+
 /**
  * 通过 SFTP 上传本地文件到远程目录
  * @param {String} local_path - 本地文件路径
@@ -95,13 +105,7 @@ pub fn md5_of_file(path: &str) -> Result<String, String> {
 pub async fn upload(local_path: &str, remote_filename: &str, cfg: &SftpConfig) -> Result<(), String> {
     let (_session, sftp) = connect(cfg).await?;
 
-    // 拼接远程路径（remote_dir 可为空，表示根目录）
-    let remote_dir = if cfg.remote_dir.is_empty() {
-        String::new()
-    } else {
-        format!("{}/", cfg.remote_dir.trim_end_matches('/'))
-    };
-    let remote_path = format!("{remote_dir}{remote_filename}");
+    let remote_path = remote_file_path(cfg, remote_filename);
 
     let mut remote = sftp
         .open_with_flags(
@@ -150,4 +154,34 @@ pub async fn list_files(cfg: &SftpConfig, remote_dir: &str) -> Result<Vec<SftpFi
         });
     }
     Ok(files)
+}
+
+/**
+ * 删除远程目录中的文件
+ * @param {SftpConfig} cfg - SFTP 配置
+ * @param {String} remote_filename - 远程文件名
+ */
+pub async fn remove_file(cfg: &SftpConfig, remote_filename: &str) -> Result<(), String> {
+    let (_session, sftp) = connect(cfg).await?;
+    let remote_path = remote_file_path(cfg, remote_filename);
+    sftp.remove_file(remote_path)
+        .await
+        .map_err(|e| format!("删除远程文件失败: {e}"))?;
+    Ok(())
+}
+
+/**
+ * 读取远程文件并计算 MD5（小写 hex）
+ * @param {SftpConfig} cfg - SFTP 配置
+ * @param {String} remote_filename - 远程文件名
+ */
+pub async fn md5_of_remote(cfg: &SftpConfig, remote_filename: &str) -> Result<String, String> {
+    let (_session, sftp) = connect(cfg).await?;
+    let remote_path = remote_file_path(cfg, remote_filename);
+    let data = sftp
+        .read(remote_path)
+        .await
+        .map_err(|e| format!("读取远程文件失败: {e}"))?;
+    let digest = md5::compute(data);
+    Ok(format!("{:x}", digest))
 }
